@@ -48,6 +48,7 @@ import { enviarVideoDeVendas } from "../SalesAiServices/VideoDeVendas";
 import { concluirDemoMarcada } from "../SalesAiServices/FerramentasDaVal";
 import { responderComTriagem } from "../SalesAiServices/TriagemDaVal";
 import { enviarTabelaDeVendas } from "../SalesAiServices/TabelaDeVendas";
+import { enviarPixDaVenda } from "../SalesAiServices/PixDaVal";
 import { SalesAiConfig } from "../../models/SalesAi";
 import FindOrCreateTicketService from "../TicketServices/FindOrCreateTicketService";
 import ShowWhatsAppService from "../WhatsappService/ShowWhatsAppService";
@@ -1793,6 +1794,12 @@ const responderRajadaDeVendas = async (
   const pedidos = extrairMarcadoresDeVendas(reply.text);
   if (pedidos.video) await enviarVideoDeVendas(ticket, cfg);
   if (pedidos.tabela) await enviarTabelaDeVendas(ticket, cfg);
+  // Fechou a venda (Val Site, 01/12/2026): valor + Pix copia-e-cola nesta conversa.
+  if (pedidos.pix !== null) {
+    await enviarPixDaVenda(ticket, contact, pedidos.pix, async corpo => {
+      await SendWhatsAppMessage({ body: corpo, ticket, sentBy: "ai" });
+    });
+  }
   // Demo marcada (11/11/2026): link do Meet ao lead, card em "Agendamento", Val ligada.
   const demo = ferramentas?.demoMarcada();
   if (demo) {

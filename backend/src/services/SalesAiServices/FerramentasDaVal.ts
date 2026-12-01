@@ -51,7 +51,8 @@ export function textoDoAviso(dados: {
 const NOME_DO_PRODUTO: Record<ProdutoDeVendas, string> = {
   elo_eventos: "Valora Elo Eventos",
   valora_saude: "Valora Saúde",
-  vale_presente: "Vale Presente Valora"
+  vale_presente: "Vale Presente Valora",
+  site_profissional: "Site Profissional Valora"
 };
 
 /** Mensagem fixa ao lead com os dados da reunião (pedido do Hélio, 11/11/2026). */

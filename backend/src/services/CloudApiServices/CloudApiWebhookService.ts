@@ -57,6 +57,7 @@ import { concluirDemoMarcada } from "../SalesAiServices/FerramentasDaVal";
 import { responderComTriagem } from "../SalesAiServices/TriagemDaVal";
 import { marcarEntregaRecusada } from "../TagServices/entregaRecusada";
 import { enviarTabelaDeVendas } from "../SalesAiServices/TabelaDeVendas";
+import { enviarPixDaVenda } from "../SalesAiServices/PixDaVal";
 import { SalesAiConfig } from "../../models/SalesAi";
 import {
   encaminharParaValora,
@@ -424,6 +425,9 @@ async function responderDeVendas(
     if (pedidos.video) await enviarVideoDeVendas(ticket, cfg, atual);
     if (pedidos.tabela) await enviarTabelaDeVendas(ticket, cfg, atual);
   }
+  // Fechou a venda (Val Site, 01/12/2026): valor + Pix copia-e-cola nesta conversa.
+  const { pix } = extrairMarcadoresDeVendas(resposta.text);
+  if (pix !== null) await enviarPixDaVenda(ticket, atual, pix, enviarTexto);
   // Demo marcada (11/11/2026): link do Meet ao lead, card em "Agendamento", Val ligada.
   const demo = ferramentas?.demoMarcada();
   if (demo) {

@@ -24,7 +24,7 @@ export type ViaDeOrigem = "codigo" | "formulario" | "lista" | "anuncio" | "manua
  * qual vale numa conversa é `Tickets.salesSource`, e cada produto tem a própria
  * playbook. Regras, pausa e limites são os mesmos para todos.
  */
-export const PRODUTOS_DE_VENDAS = ["elo_eventos", "valora_saude", "vale_presente"] as const;
+export const PRODUTOS_DE_VENDAS = ["elo_eventos", "valora_saude", "vale_presente", "site_profissional"] as const;
 export type ProdutoDeVendas = (typeof PRODUTOS_DE_VENDAS)[number];
 
 export const PRODUTO_PADRAO: ProdutoDeVendas = "elo_eventos";
@@ -32,7 +32,8 @@ export const PRODUTO_PADRAO: ProdutoDeVendas = "elo_eventos";
 export const NOME_DO_BOT_DE_VENDAS: Record<ProdutoDeVendas, string> = {
   elo_eventos: "Val Vendas",
   valora_saude: "Val Saúde",
-  vale_presente: "Val Vale Presente"
+  vale_presente: "Val Vale Presente",
+  site_profissional: "Val Site"
 };
 
 export function ehProdutoDeVendas(valor: unknown): valor is ProdutoDeVendas {
@@ -55,14 +56,17 @@ export const DESCRICAO_PARA_TRIAGEM: Record<ProdutoDeVendas, string> = {
   valora_saude:
     "Valora Saúde — para clínicas e médicos: o paciente paga por um link único, em até 21x no cartão, e o valor já cai dividido entre cirurgião, anestesista, instrumentador e clínica.",
   vale_presente:
-    "Vale Presente — para lojas (moda, acessórios, joias, presentes): a loja vende vale presente pelo Pix, o dinheiro entra na hora e quem ganha o vale vem à loja usar, muitas vezes como cliente novo."
+    "Vale Presente — para lojas (moda, acessórios, joias, presentes): a loja vende vale presente pelo Pix, o dinheiro entra na hora e quem ganha o vale vem à loja usar, muitas vezes como cliente novo.",
+  site_profissional:
+    "Site Profissional — para consultórios, lojas e prestadores de serviço: site ou landing page pronto em até 24 horas, publicado pela Valora, com pagamento único por Pix."
 };
 
 /** Etiqueta que o card ganha quando a triagem descobre o produto (o card fica na Entrada). */
 export const ETIQUETA_DO_PRODUTO: Record<ProdutoDeVendas, { nome: string; cor: string }> = {
   elo_eventos: { nome: "Eventos", cor: "#22c55e" },
   valora_saude: { nome: "Valora Saude", cor: "#0E9F6E" },
-  vale_presente: { nome: "Vale Presente", cor: "#B4184E" }
+  vale_presente: { nome: "Vale Presente", cor: "#B4184E" },
+  site_profissional: { nome: "Site Profissional", cor: "#2E86C1" }
 };
 
 /** Persona da triagem: só descobrir o produto, entre os que têm playbook ativa. */
@@ -100,14 +104,19 @@ export function produtoDaTriagem(texto: string, oferecidos: ProdutoDeVendas[]): 
       ? "elo_eventos"
       : /presente/.test(valor)
         ? "vale_presente"
-        : null;
+        : /site|landing/.test(valor)
+          ? "site_profissional"
+          : null;
   return produto && oferecidos.includes(produto) ? produto : null;
 }
 
 /** Na tela de consumo das IAs: qual Val gastou. */
-export function origemDoUso(salesSource: string | null | undefined): "val_saude" | "val_vendas" | "val_vale_presente" {
+export function origemDoUso(
+  salesSource: string | null | undefined
+): "val_saude" | "val_vendas" | "val_vale_presente" | "val_site" {
   const produto = produtoDaConversa(salesSource);
   if (produto === "valora_saude") return "val_saude";
+  if (produto === "site_profissional") return "val_site";
   return produto === "vale_presente" ? "val_vale_presente" : "val_vendas";
 }
 
@@ -527,6 +536,8 @@ export function extrairMarcadoresDeVendas(texto: string): {
   indicacao: IndicacaoDoLead | null;
   /** O lead passou um e-mail ou pediu o material por e-mail: a apresentação vai para este endereço. */
   email: string | null;
+  /** A IA fechou e pediu o Pix deste valor (`[[PIX valor=599]]`); NaN = marcador sem valor legível. Validar com `pixPermitido`. */
+  pix: number | null;
 } {
   let etapa: EtapaDeVendas | null = null;
   let resumo: string | null = null;
@@ -535,7 +546,14 @@ export function extrairMarcadoresDeVendas(texto: string): {
   let tabela = false;
   let indicacao: IndicacaoDoLead | null = null;
   let email: string | null = null;
+  let pix: number | null = null;
   const limpo = String(texto || "")
+    // Pix da venda (01/12/2026): o marcador nunca vai para o lead, válido ou não.
+    .replace(/\[\[\s*PIX\b([^\]]*)\]\]/gi, (_, attrs: string) => {
+      // Marcador sem valor legível vira NaN: `pixPermitido` recusa e o Hélio é avisado.
+      pix = pix ?? valorDoMarcadorPix(attrs) ?? Number.NaN;
+      return "";
+    })
     .replace(/\[\[\s*E-?MAIL\s*[=:]\s*([^\]]{3,160})\]\]/gi, (_, v: string) => {
       email = email || emailDoMarcador(v);
       return "";
@@ -585,8 +603,68 @@ export function extrairMarcadoresDeVendas(texto: string): {
   }
   if (etapa === "transferido") transferir = true;
   if (transferir) etapa = "transferido";
-  return { texto: limpo, etapa, etapaPedida, resumo, transferir, video, tabela, indicacao, email };
+  return { texto: limpo, etapa, etapaPedida, resumo, transferir, video, tabela, indicacao, email, pix };
 }
+
+// ── Pix da venda (Val Site, 01/12/2026) ─────────────────────────────────────
+
+/**
+ * Faixa que o Hélio autorizou para o Site Profissional (01/12/2026): de R$ 899
+ * por R$ 599, R$ 499 na negociação e R$ 399 só para fechar e pagar no mesmo
+ * dia. A playbook negocia; o código só garante que nada sai fora da faixa.
+ */
+export const FAIXA_DO_PIX: Partial<Record<ProdutoDeVendas, { minimo: number; maximo: number }>> = {
+  site_profissional: { minimo: 399, maximo: 899 }
+};
+
+/** `valor=599`, `valor="R$ 599,00"`, `599.00` → 599. Nada legível → null. */
+export function valorDoMarcadorPix(attrs: string): number | null {
+  const bruto = String(attrs || "")
+    .replace(/^\s*[=:]?\s*/, "")
+    .replace(/\bvalor\s*[=:]\s*/i, "")
+    .replace(/["'R$\s]/gi, "");
+  const m = /^(\d{1,6})(?:[.,](\d{1,2}))?$/.exec(bruto.replace(/\.(?=\d{3}(?:[.,]|$))/g, ""));
+  if (!m) return null;
+  const valor = Number(`${m[1]}.${(m[2] || "0").padEnd(2, "0")}`);
+  return Number.isFinite(valor) && valor > 0 ? valor : null;
+}
+
+/** Pode cobrar este valor por Pix nesta conversa? Só produto com faixa e dentro dela. */
+export function pixPermitido(
+  produto: string | null | undefined,
+  valor: number | null | undefined
+): { ok: true; valor: number } | { ok: false; motivo: string } {
+  const faixa = ehProdutoDeVendas(produto) ? FAIXA_DO_PIX[produto] : undefined;
+  if (!faixa) return { ok: false, motivo: `produto ${produto || "(nenhum)"} não cobra por Pix pela Val` };
+  if (valor == null || !Number.isFinite(valor)) return { ok: false, motivo: "valor ilegível no marcador" };
+  if (valor < faixa.minimo) return { ok: false, motivo: `R$ ${valor} abaixo do mínimo de R$ ${faixa.minimo}` };
+  if (valor > faixa.maximo) return { ok: false, motivo: `R$ ${valor} acima do máximo de R$ ${faixa.maximo}` };
+  return { ok: true, valor: Math.round(valor * 100) / 100 };
+}
+
+/** R$ 1.234,50 */
+export function reais(valor: number): string {
+  return `R$ ${valor.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** Mensagem ao lead com o valor; o copia-e-cola vai sozinho na mensagem seguinte (fácil de copiar). */
+export function mensagemDoPix(dados: { produto: ProdutoDeVendas; valor: number; vencimento?: string | null }): string {
+  const nome = NOME_DO_PRODUTO_NA_COBRANCA[dados.produto] || "Valora";
+  const venc = dados.vencimento ? new Date(dados.vencimento) : null;
+  const ate =
+    venc && !Number.isNaN(venc.getTime())
+      ? ` Ele vale até ${venc.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}.`
+      : "";
+  return [
+    `💳 Pix de ${reais(dados.valor)} — ${nome}.`,
+    `É só copiar o código da próxima mensagem e colar no app do seu banco, em Pix Copia e Cola.${ate}`,
+    "Assim que o pagamento cair, eu te aviso por aqui."
+  ].join("\n");
+}
+
+const NOME_DO_PRODUTO_NA_COBRANCA: Partial<Record<ProdutoDeVendas, string>> = {
+  site_profissional: "Site Profissional Valora"
+};
 
 // ── Valores iniciais (seed, editáveis no painel) ────────────────────────────
 

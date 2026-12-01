@@ -179,7 +179,7 @@ describe("horário e marcadores", () => {
   });
   it("tira ETAPA, RESUMO e TRANSFERIR do texto", () => {
     const r = extrairMarcadoresDeVendas("Perfeito, vou chamar o Hélio!\n[[ETAPA=demo_solicitada]]\n[[RESUMO=Ana, buffet em Niterói, quer demo]]");
-    expect(r).toEqual({ texto: "Perfeito, vou chamar o Hélio!", etapa: "demo_solicitada", etapaPedida: "demo_solicitada", resumo: "Ana, buffet em Niterói, quer demo", transferir: false, video: false, tabela: false, indicacao: null, email: null });
+    expect(r).toEqual({ texto: "Perfeito, vou chamar o Hélio!", etapa: "demo_solicitada", etapaPedida: "demo_solicitada", resumo: "Ana, buffet em Niterói, quer demo", transferir: false, video: false, tabela: false, indicacao: null, email: null, pix: null });
     const demoETransferir = extrairMarcadoresDeVendas("Vou chamar o Helio. [[ETAPA=demo_solicitada]] [[TRANSFERIR]]");
     expect(demoETransferir.transferir).toBe(true);
     expect(demoETransferir.etapaPedida).toBe("demo_solicitada");
@@ -415,6 +415,20 @@ describe("triagem da Entrada (11/11/2026)", () => {
     expect(origemDoUso(TRIAGEM)).toBe("val_vendas");
     expect(ETIQUETA_DO_PRODUTO.vale_presente.nome).toBe("Vale Presente");
   });
+  it("Site Profissional (01/12/2026): produto de venda com Val, etiqueta e consumo próprios", () => {
+    const quatro = ["elo_eventos", "valora_saude", "vale_presente", "site_profissional"] as const;
+    expect(ehProdutoDeVendas("site_profissional")).toBe(true);
+    expect(produtoDaConversa("site_profissional")).toBe("site_profissional");
+    expect(NOME_DO_BOT_DE_VENDAS.site_profissional).toBe("Val Site");
+    expect(origemDoUso("site_profissional")).toBe("val_site");
+    expect(ETIQUETA_DO_PRODUTO.site_profissional.nome).toBe("Site Profissional");
+    expect(produtoDaTriagem("[[PRODUTO site_profissional]]", [...quatro])).toBe("site_profissional");
+    expect(produtoDaTriagem("[[PRODUTO landing page]]", [...quatro])).toBe("site_profissional");
+    expect(produtoDaTriagem("[[PRODUTO site_profissional]]", ["elo_eventos", "vale_presente"])).toBeNull();
+    // Os produtos antigos continuam com a mesma Val.
+    expect(produtoDaTriagem("[[PRODUTO vale_presente]]", [...quatro])).toBe("vale_presente");
+    expect(promptDaTriagem([...quatro])).toContain("[[PRODUTO site_profissional]]");
+  });
   it("sem marcador, produto desconhecido ou não oferecido → null", () => {
     expect(produtoDaTriagem("Oi! Aqui é a Val, da Valora. O que você procura?", ["elo_eventos", "valora_saude"])).toBeNull();
     expect(produtoDaTriagem("[[PRODUTO valora_pay]]", ["elo_eventos", "valora_saude"])).toBeNull();
@@ -425,7 +439,7 @@ describe("triagem da Entrada (11/11/2026)", () => {
     expect(r.texto).toBe("Perfeito! Me conta da clínica.");
   });
   it("cada produto tem etiqueta e descrição", () => {
-    for (const p of ["elo_eventos", "valora_saude", "vale_presente"] as const) {
+    for (const p of ["elo_eventos", "valora_saude", "vale_presente", "site_profissional"] as const) {
       expect(ETIQUETA_DO_PRODUTO[p].nome).toBeTruthy();
       expect(DESCRICAO_PARA_TRIAGEM[p]).toBeTruthy();
     }

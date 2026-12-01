@@ -423,6 +423,8 @@ describe("bot da Val Saúde na automação", () => {
     expect(produtoDoBot("val_vale_presente")).toBe("vale_presente");
     expect(produtoDoBot("atendimento")).toBeNull();
     expect(botDaAcao({ bot: "val_vale_presente" })).toBe("val_vale_presente");
+    expect(produtoDoBot("val_site")).toBe("site_profissional");
+    expect(botDaAcao({ bot: "val_site" })).toBe("val_site");
   });
 });
 

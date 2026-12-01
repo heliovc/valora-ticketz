@@ -55,7 +55,8 @@ export const ESPERA_PARA_FINALIZAR_MS = 30 * 1000;
 const BOT_DO_PRODUTO: Record<ProdutoDeVendas, string> = {
   elo_eventos: "val_vendas",
   valora_saude: "val_saude",
-  vale_presente: "val_vale_presente"
+  vale_presente: "val_vale_presente",
+  site_profissional: "val_site"
 };
 
 const normal = (t: string) =>
