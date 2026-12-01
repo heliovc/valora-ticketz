@@ -29,8 +29,9 @@ describe("marcador [[PIX valor=]] (Val Site, 01/12/2026)", () => {
     expect(m.texto).toBe("ok");
     expect(extrairMarcadoresDeVendas("sem cobrança").pix).toBeNull();
   });
-  it("faixa autorizada pelo Hélio: 398 recusa, 399 ok, 899 ok, 900 recusa", () => {
-    expect(pixPermitido("site_profissional", 398).ok).toBe(false);
+  it("faixa autorizada pelo Hélio: 198 recusa, 199 ok (teste B), 399 ok, 899 ok, 900 recusa", () => {
+    expect(pixPermitido("site_profissional", 198).ok).toBe(false);
+    expect(pixPermitido("site_profissional", 199)).toEqual({ ok: true, valor: 199 });
     expect(pixPermitido("site_profissional", 399)).toEqual({ ok: true, valor: 399 });
     expect(pixPermitido("site_profissional", 599)).toEqual({ ok: true, valor: 599 });
     expect(pixPermitido("site_profissional", 899)).toEqual({ ok: true, valor: 899 });
@@ -72,9 +73,9 @@ describe("enviarPixDaVenda", () => {
     expect(enviadas[0]).toContain("R$ 599,00");
     expect(enviadas[1]).toBe("00020101PIXCOPIAECOLA");
   });
-  it("398 não cobra nada, não fala com o lead e avisa o Hélio", async () => {
+  it("198 não cobra nada, não fala com o lead e avisa o Hélio", async () => {
     const enviar = jest.fn();
-    expect(await enviarPixDaVenda(site, contato, 398, enviar)).toBe(false);
+    expect(await enviarPixDaVenda(site, contato, 198, enviar)).toBe(false);
     expect(axios.post).not.toHaveBeenCalled();
     expect(enviar).not.toHaveBeenCalled();
     expect(notificarValoraPorEmail).toHaveBeenCalledWith(expect.objectContaining({ gatilho: "Val Site: Pix não saiu" }));

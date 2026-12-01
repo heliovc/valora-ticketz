@@ -611,10 +611,11 @@ export function extrairMarcadoresDeVendas(texto: string): {
 /**
  * Faixa que o Hélio autorizou para o Site Profissional (01/12/2026): de R$ 899
  * por R$ 599, R$ 499 na negociação e R$ 399 só para fechar e pagar no mesmo
- * dia. A playbook negocia; o código só garante que nada sai fora da faixa.
+ * dia. Teste B (Hélio, 01/12): abertura "de R$ 899 por R$ 199, apenas hoje" —
+ * o piso desceu para R$ 199. A playbook negocia; o código só garante a faixa.
  */
 export const FAIXA_DO_PIX: Partial<Record<ProdutoDeVendas, { minimo: number; maximo: number }>> = {
-  site_profissional: { minimo: 399, maximo: 899 }
+  site_profissional: { minimo: 199, maximo: 899 }
 };
 
 /** `valor=599`, `valor="R$ 599,00"`, `599.00` → 599. Nada legível → null. */
