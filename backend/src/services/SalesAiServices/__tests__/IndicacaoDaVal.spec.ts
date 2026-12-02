@@ -30,6 +30,7 @@ import { importarParaLista } from "../../FunnelImportServices/ImportarParaListaS
 import UpdateTicketService from "../../TicketServices/UpdateTicketService";
 import {
   CAMPO_DO_OUTRO_NUMERO,
+  CAMPO_DA_PREVIA,
   acompanharAbertura,
   contextoDaIndicacao,
   encaminharIndicacao,
@@ -150,6 +151,16 @@ describe("encaminhar o outro número do próprio lead", () => {
     const c = await contextoDaIndicacao(3678);
     expect(c).toContain("é o mesmo lead");
     expect(c).toContain("sem se apresentar do zero");
+  });
+  it("prévia do site do lead: a Val manda o link dele no lugar do exemplo", async () => {
+    (ContactCustomField.findAll as jest.Mock).mockResolvedValue([{ name: CAMPO_DA_PREVIA, value: "https://valorasolucoes.com/previa/mecanica-bastos-7f3a/" }]);
+    const c = await contextoDaIndicacao(3700);
+    expect(c).toContain("https://valorasolucoes.com/previa/mecanica-bastos-7f3a/");
+    expect(c).toContain("no lugar dos exemplos");
+  });
+  it("prévia com valor que não é link https é ignorada", async () => {
+    (ContactCustomField.findAll as jest.Mock).mockResolvedValue([{ name: CAMPO_DA_PREVIA, value: "javascript:alert(1)" }]);
+    expect(await contextoDaIndicacao(3701)).toBe("");
   });
 });
 

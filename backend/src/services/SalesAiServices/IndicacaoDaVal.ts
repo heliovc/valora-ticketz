@@ -47,6 +47,8 @@ export const LISTA_DE_AGENDAMENTO = "Agendamento";
 export const CAMPO_DA_INDICACAO = "Indicado por";
 /** Campo do número novo do mesmo lead: a Val continua de onde parou. */
 export const CAMPO_DO_OUTRO_NUMERO = "Outro número de";
+/** Link da prévia do site do lead (Val Site, 02/12/2026): a Val manda o site dele no lugar do exemplo. */
+export const CAMPO_DA_PREVIA = "Prévia do site";
 /** Quando conferir se a abertura no número novo foi entregue (depois do card criado). */
 export const CONFERIR_ENTREGA_MS = [60 * 1000, 5 * 60 * 1000, 30 * 60 * 1000];
 /** O card de quem indicou fecha depois de a resposta da Val sair. */
@@ -368,14 +370,24 @@ export async function encaminharIndicacao(
 export async function contextoDaIndicacao(contactId: number | null | undefined): Promise<string> {
   if (!contactId) return "";
   const campos = await ContactCustomField.findAll({
-    where: { contactId, name: { [Op.in]: [CAMPO_DA_INDICACAO, CAMPO_DO_OUTRO_NUMERO] } } as any
+    where: { contactId, name: { [Op.in]: [CAMPO_DA_INDICACAO, CAMPO_DO_OUTRO_NUMERO, CAMPO_DA_PREVIA] } } as any
   });
   const valorDe = (nome: string) => String(campos.find(c => c.name === nome)?.value || "").trim();
+  const previa = valorDe(CAMPO_DA_PREVIA);
+  const sobrePrevia = /^https:\/\/\S+$/i.test(previa)
+    ? `Contexto deste lead (do sistema): já existe uma prévia do site DELE publicada em ${previa}, montada com os dados públicos do Google. Quando ele quiser ver um exemplo, perguntar como fica ou mostrar interesse, mande ESTE link (é o site do próprio negócio dele) no lugar dos exemplos genéricos, e diga que textos e fotos são ajustados com ele antes de publicar.`
+    : "";
   const outro = valorDe(CAMPO_DO_OUTRO_NUMERO);
   if (outro) {
-    return `Contexto deste lead (do sistema): é o mesmo lead que já conversou com a Valora por outro número (${outro}) e pediu para continuarmos por este. Continue de onde a conversa parou, sem se apresentar do zero e sem expor o resumo.`;
+    return [
+      `Contexto deste lead (do sistema): é o mesmo lead que já conversou com a Valora por outro número (${outro}) e pediu para continuarmos por este. Continue de onde a conversa parou, sem se apresentar do zero e sem expor o resumo.`,
+      sobrePrevia
+    ].filter(Boolean).join("\n");
   }
   const valor = valorDe(CAMPO_DA_INDICACAO);
-  if (!valor) return "";
-  return `Contexto deste lead (do sistema): o contato dele foi indicado por ${valor}. Pode citar a indicação uma vez, com naturalidade, sem inventar detalhes nem expor o resumo.`;
+  if (!valor) return sobrePrevia;
+  return [
+    `Contexto deste lead (do sistema): o contato dele foi indicado por ${valor}. Pode citar a indicação uma vez, com naturalidade, sem inventar detalhes nem expor o resumo.`,
+    sobrePrevia
+  ].filter(Boolean).join("\n");
 }
