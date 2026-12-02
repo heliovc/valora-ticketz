@@ -171,7 +171,9 @@ async function followUpDaConversa(ticket: Ticket, agora: Date): Promise<boolean>
   // Val Site (Hélio, 02/12/2026): o 1º follow-up de quem se interessou e não pagou
   // é o áudio da oferta (A ou B, pela abertura). Sem áudio configurado, falha no
   // envio ou lead que já pagou: segue o follow-up em texto, como nos outros produtos.
-  if (numero === 1) {
+  // Se o 1 foi um lembrete à mão da equipe (ou o áudio falhou), o áudio sai no
+  // próximo follow-up automático — uma vez só por conversa (`audioJaNaoCabe`).
+  if (produtoDaConversa(ticket.salesSource) === "site_profissional") {
     const primeira = await Message.findOne({
       where: { ticketId: ticket.id, fromMe: true } as any,
       attributes: ["body"],

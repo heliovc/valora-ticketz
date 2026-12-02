@@ -61,6 +61,36 @@ describe("follow-ups da Val dentro da janela (1, 2 e 3)", () => {
     expect(sendText).not.toHaveBeenCalled();
   });
 
+  it("Val Site: se o áudio não saiu no 1, sai no 2 (uma vez só)", async () => {
+    const { escopoDeVendas } = jest.requireMock("../SalesAiService");
+    const { enviarAudioDoFollowUp, audioJaNaoCabe } = jest.requireMock("../AudioDeVendas");
+    const escopo = { enabled: true, produtos: { site_profissional: { audioUrl: "https://v.com/a.mp3" } } };
+    (escopoDeVendas as jest.Mock).mockResolvedValue(escopo);
+    (Ticket.findAll as jest.Mock).mockResolvedValue([{ ...ticket, salesSource: "site_profissional" }]);
+    (Message.findOne as jest.Mock).mockImplementation(async (q: any) =>
+      q?.attributes ? { body: "Olá, Oficina! Aqui é da Valora." } : { fromMe: true, createdAt: respostaDaIa }
+    );
+    (enviarAudioDoFollowUp as jest.Mock).mockResolvedValueOnce(false); // 1: áudio falhou → texto
+    expect(await varrerFollowUps(brt(10, 16, 5))).toBe(1);
+    expect(sendText).toHaveBeenCalledTimes(1);
+    (Message.findOne as jest.Mock).mockImplementation(async (q: any) =>
+      q?.attributes ? { body: "Olá, Oficina! Aqui é da Valora." } : { fromMe: true, createdAt: brt(10, 16, 5) }
+    );
+    (enviarAudioDoFollowUp as jest.Mock).mockResolvedValueOnce(true); // 2: áudio sai
+    expect(await varrerFollowUps(brt(11, 9, 5))).toBe(1);
+    expect(enviarAudioDoFollowUp).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), { id: 13 }, "https://v.com/a.mp3", true);
+    expect(sendText).toHaveBeenCalledTimes(1);
+    (audioJaNaoCabe as jest.Mock).mockResolvedValue(true); // já recebeu: 3 volta a ser texto
+    (enviarAudioDoFollowUp as jest.Mock).mockClear();
+    (Message.findOne as jest.Mock).mockImplementation(async (q: any) =>
+      q?.attributes ? { body: "Olá, Oficina! Aqui é da Valora." } : { fromMe: true, createdAt: brt(11, 9, 5) }
+    );
+    await varrerFollowUps(brt(11, 13, 5));
+    expect(enviarAudioDoFollowUp).not.toHaveBeenCalled();
+    (audioJaNaoCabe as jest.Mock).mockResolvedValue(false);
+    (Message.findOne as jest.Mock).mockReset();
+  });
+
   it("1 sai 2h depois da IA, escrito pela Val e gravado como mensagem da IA", async () => {
     expect(await varrerFollowUps(brt(10, 15, 50))).toBe(0);
     expect(await varrerFollowUps(brt(10, 16, 5))).toBe(1);
