@@ -220,6 +220,15 @@ export function montarImagem(to: string, link: string, legenda: string): Record<
 }
 
 /** Corpo do envio de vídeo, separado para teste. */
+/** Áudio por link público (MP3 ou OGG/Opus, até 16 MB). A Meta baixa do endereço. */
+export async function sendAudio(whatsapp: Whatsapp, to: string, link: string): Promise<EnvioResultado> {
+  return postMessage(whatsapp, montarAudio(to, link));
+}
+
+export function montarAudio(to: string, link: string): Record<string, unknown> {
+  return { to: (to || "").replace(/\D/g, ""), type: "audio", audio: { link } };
+}
+
 export function montarVideo(to: string, link: string, legenda: string): Record<string, unknown> {
   return {
     to: (to || "").replace(/\D/g, ""),

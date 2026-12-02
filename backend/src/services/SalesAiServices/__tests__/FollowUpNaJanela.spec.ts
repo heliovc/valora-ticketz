@@ -13,6 +13,7 @@ jest.mock("../../MessageServices/CreateMessageService", () => ({ __esModule: tru
 jest.mock("../../WbotServices/SendWhatsAppMessage", () => ({ __esModule: true, default: jest.fn() }));
 jest.mock("../MaterialPorEmail", () => ({ __esModule: true, seguePorEmail: jest.fn(async (id: number) => cache.has(`material-email:${id}`)) }));
 jest.mock("../SalesAiService", () => ({ __esModule: true, decidir: jest.fn().mockResolvedValue({ reply: true, reason: "ok" }), escopoDeVendas: jest.fn().mockResolvedValue({ enabled: true }), promptDeVendas: jest.fn().mockResolvedValue("p") }));
+jest.mock("../AudioDeVendas", () => ({ __esModule: true, audioJaNaoCabe: jest.fn().mockResolvedValue(false), enviarAudioDoFollowUp: jest.fn().mockResolvedValue(true) }));
 
 import Ticket from "../../../models/Ticket";
 import Message from "../../../models/Message";
@@ -41,6 +42,23 @@ describe("follow-ups da Val dentro da janela (1, 2 e 3)", () => {
     (Contact.findByPk as jest.Mock).mockResolvedValue({ id: 7, name: "Casa Grande", number: "5521900004506" });
     (Whatsapp.findByPk as jest.Mock).mockResolvedValue({ id: 13 });
     (generateBotReply as jest.Mock).mockResolvedValue({ kind: "reply", text: "Conseguiu ver o vídeo? Posso te mostrar como ficaria com os pacotes da Casa Grande?" });
+  });
+
+  it("Val Site: o 1 é o áudio da oferta B quando a abertura foi a de R$ 199 (sem texto da IA)", async () => {
+    const { escopoDeVendas } = jest.requireMock("../SalesAiService");
+    const { enviarAudioDoFollowUp } = jest.requireMock("../AudioDeVendas");
+    (escopoDeVendas as jest.Mock).mockResolvedValueOnce({
+      enabled: true,
+      produtos: { site_profissional: { audioUrl: "https://v.com/a.mp3", audioUrlOfertaB: "https://v.com/b.mp3" } }
+    });
+    (Ticket.findAll as jest.Mock).mockResolvedValue([{ ...ticket, salesSource: "site_profissional" }]);
+    (Message.findOne as jest.Mock)
+      .mockResolvedValueOnce({ fromMe: true, createdAt: respostaDaIa })
+      .mockResolvedValueOnce({ body: "Seu site profissional de R$ 899 por R$ 199,00, apenas hoje!" });
+    expect(await varrerFollowUps(brt(10, 16, 5))).toBe(1);
+    expect(enviarAudioDoFollowUp).toHaveBeenCalledWith(expect.objectContaining({ salesSource: "site_profissional" }), expect.anything(), { id: 13 }, "https://v.com/b.mp3", true);
+    expect(generateBotReply).not.toHaveBeenCalled();
+    expect(sendText).not.toHaveBeenCalled();
   });
 
   it("1 sai 2h depois da IA, escrito pela Val e gravado como mensagem da IA", async () => {

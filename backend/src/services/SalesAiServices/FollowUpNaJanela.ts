@@ -27,7 +27,8 @@ import CreateMessageService from "../MessageServices/CreateMessageService";
 import SendWhatsAppMessage from "../WbotServices/SendWhatsAppMessage";
 import { decidir, escopoDeVendas, promptDeVendas } from "./SalesAiService";
 import { seguePorEmail } from "./MaterialPorEmail";
-import { TRIAGEM, extrairMarcadoresDeVendas } from "./salesAiRules";
+import { TRIAGEM, audioDoFollowUp, extrairMarcadoresDeVendas, produtoDaConversa } from "./salesAiRules";
+import { audioJaNaoCabe, enviarAudioDoFollowUp } from "./AudioDeVendas";
 
 /**
  * Follow-ups da Val no WhatsApp Oficial, dentro da janela de 24h (pedido do
@@ -166,6 +167,25 @@ async function followUpDaConversa(ticket: Ticket, agora: Date): Promise<boolean>
   // As mesmas travas da resposta normal: pausa, atendente, limites, loop.
   const decisao = await decidir(ticket, contato, cfg);
   if (!decisao.reply) return false;
+
+  // Val Site (Hélio, 02/12/2026): o 1º follow-up de quem se interessou e não pagou
+  // é o áudio da oferta (A ou B, pela abertura). Sem áudio configurado, falha no
+  // envio ou lead que já pagou: segue o follow-up em texto, como nos outros produtos.
+  if (numero === 1) {
+    const primeira = await Message.findOne({
+      where: { ticketId: ticket.id, fromMe: true } as any,
+      attributes: ["body"],
+      order: [["createdAt", "ASC"]]
+    });
+    const audio = audioDoFollowUp(cfg.produtos, produtoDaConversa(ticket.salesSource), (primeira as any)?.body);
+    if (audio && !(await audioJaNaoCabe(ticket.id))) {
+      const conexao = await Whatsapp.findByPk(ticket.whatsappId);
+      if (conexao && (oficial || !conexao.status || conexao.status === "CONNECTED")) {
+        await cacheLayer.set(chave, JSON.stringify({ n: numero, em: agora.toISOString() }), "EX", VALIDADE_DA_CONTAGEM_S);
+        if (await enviarAudioDoFollowUp(ticket, contato, conexao, audio, oficial)) return true;
+      }
+    }
+  }
 
   const recentes = (
     await Message.findAll({ where: { ticketId: ticket.id }, order: [["createdAt", "DESC"]], limit: 12 })

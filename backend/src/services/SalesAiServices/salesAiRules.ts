@@ -141,6 +141,24 @@ export function videoDoProduto(
   return { url, legenda: String(dados?.videoLegenda ?? "").trim() || null };
 }
 
+/**
+ * Áudio do 1º follow-up da Val Site (Hélio, 02/12/2026): quem se interessou e
+ * ficou 2 h calado recebe um áudio de ~25 s com a oferta. A oferta B (abertura
+ * "de R$ 899 por R$ 199") tem áudio próprio. Só o Site Profissional usa; sem URL
+ * https configurada, não há áudio e o follow-up segue em texto.
+ */
+export function audioDoFollowUp(
+  produtos: Record<string, unknown> | null | undefined,
+  produto: ProdutoDeVendas,
+  primeiraMensagemNossa: string | null | undefined
+): string | null {
+  if (produto !== "site_profissional") return null;
+  const dados = (produtos?.[produto] ?? null) as { audioUrl?: unknown; audioUrlOfertaB?: unknown } | null;
+  const ofertaB = /R\$\s*199\b/.test(String(primeiraMensagemNossa || ""));
+  const url = String((ofertaB ? dados?.audioUrlOfertaB : dados?.audioUrl) ?? "").trim();
+  return /^https:\/\/\S+$/i.test(url) ? url : null;
+}
+
 export interface TabelaDoProduto {
   url: string;
   nome: string;
@@ -187,7 +205,16 @@ export function emailDoMarcador(bruto: string): string | null {
   return /^[^@\s"'<>]+@[^@\s"'<>]+\.[a-z]{2,}$/i.test(v) && v.length <= 120 ? v : null;
 }
 
-const CAMPOS_DO_PRODUTO = ["videoUrl", "videoLegenda", "tabelaUrl", "tabelaNome", "apresentacaoUrl", "apresentacaoNome"] as const;
+const CAMPOS_DO_PRODUTO = [
+  "videoUrl",
+  "videoLegenda",
+  "tabelaUrl",
+  "tabelaNome",
+  "apresentacaoUrl",
+  "apresentacaoNome",
+  "audioUrl",
+  "audioUrlOfertaB"
+] as const;
 
 /**
  * Junta os ajustes por produto que chegaram do painel com os que já estavam
@@ -216,6 +243,7 @@ export function mesclarAjustesDeProdutos(
     if (String(atual.tabelaNome ?? "").length > 120) throw new Error("O nome do arquivo da tabela passou de 120 caracteres.");
     if (!https(atual.apresentacaoUrl)) throw new Error("A apresentação precisa de um endereço https.");
     if (String(atual.apresentacaoNome ?? "").length > 120) throw new Error("O nome do arquivo da apresentação passou de 120 caracteres.");
+    if (!https(atual.audioUrl) || !https(atual.audioUrlOfertaB)) throw new Error("O áudio precisa de um endereço https.");
     saida[produto] = atual;
   }
   return saida;
