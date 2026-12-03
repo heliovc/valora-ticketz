@@ -30,7 +30,10 @@ describe("transcreverAudioSePossivel", () => {
     expect(texto).toBe("quero o site da minha oficina");
     const [url, corpo, opcoes] = post.mock.calls[0];
     expect(url).toBe("https://openrouter.ai/api/v1/chat/completions");
-    expect(corpo.model).toBe("google/gemini-2.5-flash");
+    expect(corpo.model).toBe("google/gemini-3.5-flash-lite");
+    // modelo retirado do OpenRouter não derruba a transcrição: há reservas
+    expect(corpo.models[0]).toBe("google/gemini-3.5-flash-lite");
+    expect(corpo.models.length).toBeGreaterThan(1);
     expect(corpo.messages[0].content[1]).toEqual({ type: "input_audio", input_audio: { data: expect.any(String), format: "ogg" } });
     expect(opcoes.headers.Authorization).toBe("Bearer sk-or");
   });

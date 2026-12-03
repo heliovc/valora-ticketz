@@ -24,7 +24,14 @@ import { lerUso } from "./usoDaIa";
 const MAX_BYTES = 20 * 1024 * 1024;
 const TIMEOUT_MS = Number(process.env.AI_BOT_TRANSCRICAO_TIMEOUT_MS || 25000);
 const MODELO_COM_AUDIO = process.env.AI_BOT_GEMINI_AUDIO_MODEL || "gemini-2.5-flash";
-const MODELO_COM_AUDIO_OPENROUTER = process.env.AI_BOT_OPENROUTER_AUDIO_MODEL || "google/gemini-2.5-flash";
+const MODELO_COM_AUDIO_OPENROUTER = process.env.AI_BOT_OPENROUTER_AUDIO_MODEL || "google/gemini-3.5-flash-lite";
+/**
+ * Reservas no OpenRouter (parâmetro `models`): se o principal sair do ar, ele
+ * passa para o próximo sozinho. 03/12/2026: o `google/gemini-2.5-flash` foi
+ * retirado (404) e toda transcrição falhava — o dono que respondia por áudio
+ * ouvia "não consegui ouvir seu áudio".
+ */
+const RESERVAS_COM_AUDIO_OPENROUTER = ["google/gemini-3.5-flash-lite", "google/gemini-3.1-flash-lite", "google/gemini-2.5-flash-lite"];
 const PEDIDO = "Transcreva este áudio em português do Brasil. Devolva somente a transcrição, sem comentários, sem aspas.";
 
 const MIME_POR_EXTENSAO: Record<string, string> = {
@@ -88,6 +95,7 @@ export async function transcreverAudioSePossivel(
         "https://openrouter.ai/api/v1/chat/completions",
         {
           model: modelo,
+          models: [modelo, ...RESERVAS_COM_AUDIO_OPENROUTER.filter(m => m !== modelo)].slice(0, 3),
           temperature: 0,
           max_tokens: 1024,
           usage: { include: true },
