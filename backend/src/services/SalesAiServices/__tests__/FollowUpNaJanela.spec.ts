@@ -204,6 +204,95 @@ describe("follow-ups da Val dentro da janela (1, 2 e 3)", () => {
     });
   });
 
+  describe("Val Site: robô do outro lado e lembrete da equipe (Hélio, 04/12/2026)", () => {
+    const utc = (dia: number, h: number, m = 0, sg = 0) => new Date(Date.UTC(2026, 10, dia, h, m, sg));
+    const site = { ...ticket, salesSource: "site_profissional" };
+    const ultimaComFindOne = (ultima: Date) =>
+      (Message.findOne as jest.Mock).mockImplementation(async (q: any) =>
+        q?.attributes ? { body: "Olá, Clínica! Aqui é da Valora." } : { fromMe: true, createdAt: ultima }
+      );
+    const conversaComRobo = [
+      { fromMe: true, sentBy: "ai", body: "Olá, Clínica! Aqui é da Valora.", createdAt: utc(10, 16, 59) },
+      { fromMe: false, body: "Clínica Bela agradece seu contato. Como podemos ajudar?", createdAt: ultimaDoLead },
+      { fromMe: true, sentBy: "ai", body: "Posso te mostrar a prévia do site?", createdAt: respostaDaIa }
+    ];
+    beforeEach(() => {
+      // Sem áudio configurado: o follow-up sai em texto, escrito pela Val.
+      (jest.requireMock("../SalesAiService").escopoDeVendas as jest.Mock).mockResolvedValue({ enabled: true });
+    });
+
+    it("só robô respondeu: a Val Site insiste e escreve para quem for ler depois (opção de atendente, se houver)", async () => {
+      (Ticket.findAll as jest.Mock).mockResolvedValue([site]);
+      (Message.findAll as jest.Mock).mockResolvedValue(conversaComRobo);
+      ultimaComFindOne(respostaDaIa);
+      expect(await varrerFollowUps(brt(10, 16, 5))).toBe(1);
+      const instrucao = (generateBotReply as jest.Mock).mock.calls[0][0].userMessage as string;
+      expect(instrucao).toContain("só respondeu a mensagem automática");
+      expect(instrucao).toContain("opção para falar com uma pessoa");
+      expect(sendText).toHaveBeenCalledTimes(1);
+    });
+
+    it("só robô respondeu em outro produto (Eventos): continua sem lembrete", async () => {
+      (Message.findAll as jest.Mock).mockResolvedValue(conversaComRobo);
+      expect(await varrerFollowUps(brt(10, 16, 5))).toBe(0);
+      expect(generateBotReply).not.toHaveBeenCalled();
+    });
+
+    it("só robô: teto de toques na conversa toda, mesmo com o robô reabrindo a janela", async () => {
+      const r2 = utc(11, 16, 0, 30);
+      const f5 = utc(11, 18, 30);
+      (Ticket.findAll as jest.Mock).mockResolvedValue([{ ...site, lastInboundAt: r2 }]);
+      (Message.findAll as jest.Mock).mockResolvedValue([
+        ...conversaComRobo,
+        { fromMe: true, sentBy: "ai", body: "f1", createdAt: utc(10, 19, 5) },
+        { fromMe: true, sentBy: "ai", body: "f2", createdAt: utc(11, 12, 0) },
+        { fromMe: true, sentBy: "ai", body: "f3", createdAt: utc(11, 15, 0) },
+        { fromMe: true, sentBy: "ai", body: "f4", createdAt: utc(11, 16, 0) },
+        { fromMe: false, body: "Agradecemos seu contato. Nosso horário de atendimento é de segunda a sexta.", createdAt: r2 },
+        { fromMe: true, sentBy: "ai", body: "f5", createdAt: f5 }
+      ]);
+      ultimaComFindOne(f5);
+      expect(await varrerFollowUps(utc(11, 20, 35))).toBe(0);
+      expect(generateBotReply).not.toHaveBeenCalled();
+    });
+
+    it("exemplo mandado pela equipe depois do 2: a Val ainda faz o lembrete de antes de a janela fechar (uma vez)", async () => {
+      const manual = brt(11, 10, 38);
+      (Ticket.findAll as jest.Mock).mockResolvedValue([site]);
+      (Message.findAll as jest.Mock).mockResolvedValue([
+        { fromMe: false, body: "Quero ver", createdAt: ultimaDoLead },
+        { fromMe: true, sentBy: "ai", body: "Olha a prévia...", createdAt: respostaDaIa },
+        { fromMe: true, sentBy: "ai", body: "f1", createdAt: brt(10, 16, 5) },
+        { fromMe: true, sentBy: "ai", body: "f2", createdAt: brt(11, 9, 0) },
+        { fromMe: true, sentBy: null, body: "Olha o nível do site final: https://valorasolucoes.com/exemplos/dentista/", createdAt: manual }
+      ]);
+      cache.set(`followup:${ticket.id}:${ultimaDoLead.getTime()}`, JSON.stringify({ n: 2, em: brt(11, 9, 0).toISOString() }));
+      ultimaComFindOne(manual);
+      expect(await varrerFollowUps(brt(11, 12, 0))).toBe(0); // ainda não: mira 1h antes de fechar (14h)
+      expect(await varrerFollowUps(brt(11, 13, 0))).toBe(1);
+      expect((generateBotReply as jest.Mock).mock.calls[0][0].userMessage).toContain("escrito à mão por alguém da equipe");
+      expect(await varrerFollowUps(brt(11, 13, 30))).toBe(0); // uma vez só
+      expect(sendText).toHaveBeenCalledTimes(1);
+    });
+
+    it("exemplo da equipe já como 3º lembrete, depois dos 3 da Val: ainda sai um de fechamento", async () => {
+      const manual = brt(11, 11, 0);
+      (Ticket.findAll as jest.Mock).mockResolvedValue([site]);
+      (Message.findAll as jest.Mock).mockResolvedValue([
+        { fromMe: false, body: "Quero ver", createdAt: ultimaDoLead },
+        { fromMe: true, sentBy: "ai", body: "Olha a prévia...", createdAt: respostaDaIa },
+        { fromMe: true, sentBy: "ai", body: "f1", createdAt: brt(10, 16, 5) },
+        { fromMe: true, sentBy: "ai", body: "f2", createdAt: brt(11, 9, 0) },
+        { fromMe: true, sentBy: "ai", body: "f3", createdAt: brt(11, 10, 0) },
+        { fromMe: true, sentBy: null, body: "exemplo", createdAt: manual }
+      ]);
+      cache.set(`followup:${ticket.id}:${ultimaDoLead.getTime()}`, JSON.stringify({ n: 3, em: brt(11, 10, 0).toISOString() }));
+      ultimaComFindOne(manual);
+      expect(await varrerFollowUps(brt(11, 13, 0))).toBe(1);
+      expect(await varrerFollowUps(brt(11, 13, 40))).toBe(0);
+    });
+  });
+
   // Pedido do Hélio em 12/11/2026: a Val ligada no card do QR (funil principal) também faz follow-up.
   describe("conexão por QR (funil principal)", () => {
     // No QR o motor não grava lastInboundAt (é da janela do Oficial): vale lastClientMessageAt.

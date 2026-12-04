@@ -93,7 +93,18 @@ function tempoDeSilencio(horas: number): string {
 /** A IA leu a conversa e concluiu que não cabe lembrete agora. */
 export const SEM_FOLLOW_UP = /\[\[\s*SEM[_ ]FOLLOW[_ -]?UP\s*\]\]/i;
 
-export function instrucaoDoFollowUp(numero: NumeroDoFollowUp, horas: number, feitos?: FollowUpsJaFeitos, qr = false): string {
+/**
+ * Val Site, só robô do outro lado (Hélio, 04/12/2026: "a nossa IA precisa
+ * continuar insistindo, uma hora chega em um humano"): os lembretes seguem,
+ * mas com teto na conversa toda — o robô da casa reabre a janela a cada
+ * resposta e, sem teto, a sequência recomeçaria todo dia.
+ */
+export const MAX_TOQUES_SO_ROBO = 5;
+
+const PARA_QUEM_LER_DEPOIS =
+  "Do outro lado, até agora, só respondeu a mensagem automática da casa (boas-vindas, menu ou horário): nenhuma pessoa leu a conversa ainda. Mensagem automática NÃO é recusa nem conversa encerrada. Escreva para quem for ler depois (o dono ou quem cuida do atendimento): direto ao ponto, com a oferta da playbook, o link da prévia do site se ele já apareceu na conversa, e uma pergunta simples de responder. Se a mensagem automática ofereceu uma opção para falar com uma pessoa (atendente, responsável, comercial, outros assuntos), responda APENAS com essa opção (por exemplo, o número dela).";
+
+export function instrucaoDoFollowUp(numero: NumeroDoFollowUp, horas: number, feitos?: FollowUpsJaFeitos, qr = false, soRobo = false): string {
   const jaFeitos =
     feitos && feitos.quantos > 0
       ? `Desde a última mensagem do lead já saiu${feitos.quantos > 1 ? "ram" : ""} ${feitos.quantos} lembrete${feitos.quantos > 1 ? "s" : ""} nosso${feitos.quantos > 1 ? "s" : ""}${feitos.ultimoPelaEquipe ? ", o último escrito à mão por alguém da equipe" : ""}. Algumas mensagens "suas" no histórico podem ter sido escritas pela equipe: trate-as como suas e não repita o que já foi dito.`
@@ -101,6 +112,7 @@ export function instrucaoDoFollowUp(numero: NumeroDoFollowUp, horas: number, fei
   return [
     `[SISTEMA] O lead não responde à nossa última mensagem há cerca de ${tempoDeSilencio(horas)}.`,
     jaFeitos,
+    ...(soRobo ? [PARA_QUEM_LER_DEPOIS] : []),
     "ANTES de escrever, leia a conversa inteira. Se não couber lembrete agora — o lead disse que vai pensar ou que retorna depois, pediu um prazo, pediu para seguir por e-mail ou passou um e-mail, recusou, já tem reunião ou demonstração marcada, está negociando valores com a equipe, ou a conversa foi encerrada —, responda APENAS [[SEM_FOLLOW_UP]].",
     `Se couber, escreva UMA mensagem curta de follow-up (no máximo 2 linhas), natural e educada. ${tomDoFollowUp(numero, qr)}`,
     "Não repita mensagens anteriores, não pressione, não cite nome de ninguém da Valora, não use ferramentas nem marcadores (exceto [[SEM_FOLLOW_UP]]), e não diga que é uma mensagem automática."
@@ -136,7 +148,9 @@ async function followUpDaConversa(ticket: Ticket, agora: Date): Promise<boolean>
   const chave = `followup:${ticket.id}:${ultimaDoLead.getTime()}`;
   const contagem = await lerContagem(chave);
   const maximo = oficial ? MAX_FOLLOW_UPS : MAX_FOLLOW_UPS_QR;
-  if (contagem.n >= maximo) return false;
+  const site = produtoDaConversa(ticket.salesSource) === "site_profissional";
+  // Val Site: o teto também depende de quem mandou o último lembrete (ver `extraPelaEquipe`).
+  if (!site && contagem.n >= maximo) return false;
 
   const cfg = await escopoDeVendas(ticket);
   if (!cfg || !cfg.enabled) return false;
@@ -151,11 +165,26 @@ async function followUpDaConversa(ticket: Ticket, agora: Date): Promise<boolean>
     order: [["createdAt", "DESC"]],
     limit: 30
   });
-  if (soRespostaAutomatica(conversa)) return false;
+  // Val Site (Hélio, 04/12/2026): com robô do outro lado a Val insiste, até
+  // `MAX_TOQUES_SO_ROBO` na conversa toda, na expectativa de alguém atender.
+  const soRobo = soRespostaAutomatica(conversa);
+  if (soRobo && !site) return false;
+  if (soRobo) {
+    const doContato = conversa.filter(m => !m.fromMe).map(m => new Date(m.createdAt).getTime());
+    const primeiraDoContato = doContato.length ? new Date(Math.min(...doContato)) : ultimaDoLead;
+    if (followUpsJaFeitos(conversa as any, primeiraDoContato).quantos >= MAX_TOQUES_SO_ROBO) return false;
+  }
   // Lembretes que já saíram neste silêncio, inclusive os escritos à mão pela
   // equipe (Hélio, 12/11/2026): a contagem da Val sozinha não sabe deles.
   const feitos = followUpsJaFeitos(conversa as any, ultimaDoLead);
-  const enviados = Math.max(contagem.n, feitos.quantos);
+  // Val Site (Hélio, 04/12/2026: "quem recebeu o link exemplo deve receber follow
+  // up dentro da janela"): mensagem da equipe não gasta o último lembrete — a Val
+  // ainda faz o de antes de a janela fechar, uma vez.
+  const extraPelaEquipe =
+    site && feitos.ultimoPelaEquipe && !!feitos.ultimoEm && (!contagem.em || feitos.ultimoEm > contagem.em);
+  if (!extraPelaEquipe && contagem.n >= maximo) return false;
+  const enviadosDeFato = Math.max(contagem.n, feitos.quantos);
+  const enviados = extraPelaEquipe ? Math.min(enviadosDeFato, maximo - 1) : enviadosDeFato;
   if (enviados >= maximo) return false;
   const ultimoFollowUpEm =
     [contagem.em, feitos.ultimoEm].filter((d): d is Date => !!d).sort((a, b) => b.getTime() - a.getTime())[0] || null;
@@ -173,7 +202,7 @@ async function followUpDaConversa(ticket: Ticket, agora: Date): Promise<boolean>
   // envio ou lead que já pagou: segue o follow-up em texto, como nos outros produtos.
   // Se o 1 foi um lembrete à mão da equipe (ou o áudio falhou), o áudio sai no
   // próximo follow-up automático — uma vez só por conversa (`audioJaNaoCabe`).
-  if (produtoDaConversa(ticket.salesSource) === "site_profissional") {
+  if (site) {
     const primeira = await Message.findOne({
       where: { ticketId: ticket.id, fromMe: true } as any,
       attributes: ["body"],
@@ -198,7 +227,7 @@ async function followUpDaConversa(ticket: Ticket, agora: Date): Promise<boolean>
     persona: await promptDeVendas(cfg, ticket.salesSource, ticket.contactId),
     knowledge: "",
     history,
-    userMessage: instrucaoDoFollowUp(numero, horas, feitos, !oficial),
+    userMessage: instrucaoDoFollowUp(numero, horas, feitos, !oficial, soRobo),
     contactName: contato.name,
     files: [],
     provedores: await provedoresDaEmpresa(ticket.companyId),
