@@ -1,4 +1,5 @@
 import { Sequelize, Op } from "sequelize";
+import sequelize from "../../database";
 import Contact from "../../models/Contact";
 
 interface Request {
@@ -28,8 +29,9 @@ const ListContactsService = async ({
             Sequelize.fn("UNACCENT", Sequelize.col("Contact.name"))
           ),
           {
+            // Texto da busca sempre escapado antes de entrar no SQL.
             [Op.like]: Sequelize.literal(
-              `'%' || UNACCENT('${normalizedSearchParam}') || '%'`
+              `'%' || UNACCENT(${sequelize.escape(normalizedSearchParam)}) || '%'`
             )
           }
         )
